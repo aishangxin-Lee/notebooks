@@ -1,0 +1,242 @@
+{
+ "cells": [
+  {
+   "cell_type": "markdown",
+   "metadata": {},
+   "source": [
+    "# 一句话让 AI 做动画：HyperFrames 免费 Colab 笔记本\n",
+    "\n",
+    "AI上新 · YouTube @aishangxin-Lee 本期配套笔记本。\n",
+    "\n",
+    "在免费的 Google Colab 里装好 HeyGen 开源的 [HyperFrames](https://github.com/heygen-com/hyperframes)（Apache 2.0），用一把免费的 Gemini 钥匙，说一句话就让 AI 写出整条片头动画，再渲染成 MP4。全程不用显卡，不花钱。\n",
+    "\n",
+    "**怎么用：**\n",
+    "- 点上方「文件」→「在云端硬盘中保存一份副本」，在你自己的副本里运行。\n",
+    "- 运行时类型保持默认的 CPU 就行，不用换 T4。\n",
+    "- 每一格按顺序点左边的 ▶ 运行，等上一格跑完再点下一格。\n",
+    "\n",
+    "我在 2026-12-17 用免费 Colab 实测过，每一步的实测结果写在各格说明里。"
+   ]
+  },
+  {
+   "cell_type": "markdown",
+   "metadata": {},
+   "source": [
+    "## 第 1 步：看看机器和自带的 Node 版本\n",
+    "\n",
+    "我实测：免费机 2 核 CPU、约 12 GB 内存，自带 Node v22.23.5。"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "metadata": {},
+   "execution_count": null,
+   "outputs": [],
+   "source": "# 第 1 步：看看机器和自带的 Node 版本\n!nproc; free -h | head -2; df -h /content | tail -1\n!node -v || echo '没有 Node'\n!ffmpeg -version | head -1\n"
+  },
+  {
+   "cell_type": "markdown",
+   "metadata": {},
+   "source": [
+    "## 第 2 步：装 Node 22、中文字体和系统库\n",
+    "\n",
+    "HyperFrames 要求 Node 22.19 以上。这里用 `n` 换成 Node 22，再装 Noto 中文字体，防止中文显示成方框，最后补装无头 Chrome 要用的系统库（Colab 默认缺这些，不装的话渲染会报 Chrome cannot launch）。\n",
+    "\n",
+    "我实测：约 1 到 2 分钟，最后打印 v22.24.0。"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "metadata": {},
+   "execution_count": null,
+   "outputs": [],
+   "source": [
+    "# 第 2 步：装 Node 22 和中文字体（约 1 到 2 分钟）\n",
+    "!npm install -g n > /dev/null 2>&1 && n 22 > /dev/null 2>&1\n",
+    "!hash -r; /usr/local/bin/node -v\n",
+    "!apt-get -qq update > /dev/null && apt-get -qq install -y fonts-noto-cjk > /dev/null && fc-list :lang=zh | wc -l\n",
+    "# 无头 Chrome 要用的系统库，Colab 默认没有\n",
+    "!apt-get -qq install -y libatk1.0-0t64 libatk-bridge2.0-0t64 libxcomposite1 libxdamage1 libxrandr2 libgbm1 libxkbcommon0 libpango-1.0-0 libcairo2 libasound2t64 libnss3 libcups2t64 > /dev/null\n",
+    "import os\n",
+    "os.environ['PATH'] = '/usr/local/bin:' + os.environ['PATH']\n",
+    "os.environ['HYPERFRAMES_SKIP_SKILLS'] = '1'\n",
+    "!node -v\n"
+   ]
+  },
+  {
+   "cell_type": "markdown",
+   "metadata": {},
+   "source": [
+    "## 第 3 步：装 HyperFrames，做体检\n",
+    "\n",
+    "`doctor` 会逐项检查 Node、FFmpeg、内存、硬盘。有 ✓ 就是好的，带 ! 的几项（本地配音、背景音乐、Docker）是可选的，不影响使用。\n",
+    "\n",
+    "我实测：显示 Required checks passed，必需项全部通过。"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "metadata": {},
+   "execution_count": null,
+   "outputs": [],
+   "source": "# 第 3 步：装 HyperFrames 并体检\n!npx -y hyperframes@0.10.46 telemetry disable > /dev/null 2>&1\n!npx -y hyperframes@0.10.46 doctor\n"
+  },
+  {
+   "cell_type": "markdown",
+   "metadata": {},
+   "source": [
+    "## 第 4 步：先渲染一条中文测试片\n",
+    "\n",
+    "这一格不用 AI，直接写一段 9 秒的中文动画，确认渲染和中文字体都没问题。第一次渲染会自动下载无头 Chrome。\n",
+    "\n",
+    "我实测：9 秒的片 22 秒渲染完，中文正常。"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "metadata": {},
+   "execution_count": null,
+   "outputs": [],
+   "source": "# 第 4 步：渲染一条 9 秒的中文测试片\nimport os, pathlib\nos.makedirs('/content/zh_test', exist_ok=True)\npathlib.Path('/content/zh_test/index.html').write_text(\"\"\"<!doctype html>\n<html lang=\"zh-CN\">\n  <head>\n    <meta charset=\"UTF-8\" />\n    <script src=\"https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js\"></script>\n    <style>\n      body, html { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #0f1115; }\n      #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; font-family: \"Noto Sans JP\", sans-serif; color: #fff; }\n      .title { position: absolute; left: 0; width: 1920px; top: 380px; text-align: center; font-size: 120px; font-weight: 900; }\n      .sub { position: absolute; left: 0; width: 1920px; top: 560px; text-align: center; font-size: 48px; color: #9aa4b2; }\n      .card { position: absolute; left: 260px; width: 1400px; height: 150px; border-radius: 24px; background: #1d2230; font-size: 56px; line-height: 150px; padding-left: 60px; box-sizing: border-box; }\n      .num { color: #ffb020; font-weight: 900; margin-right: 30px; }\n    </style>\n  </head>\n  <body>\n    <div id=\"root\" data-composition-id=\"main\" data-width=\"1920\" data-height=\"1080\" data-start=\"0\" data-duration=\"9\">\n      <div id=\"t1\" class=\"clip\" data-start=\"0\" data-duration=\"4\" data-track-index=\"0\">\n        <div id=\"t1-title\" class=\"title\">一句话让 AI 做视频</div>\n        <div id=\"t1-sub\" class=\"sub\">HyperFrames · 免费开源 · 不用显卡</div>\n      </div>\n      <div id=\"t2\" class=\"clip\" data-start=\"4\" data-duration=\"5\" data-track-index=\"0\">\n        <div id=\"c1\" class=\"card\" style=\"top:250px\"><span class=\"num\">01</span>写一段网页代码</div>\n        <div id=\"c2\" class=\"card\" style=\"top:465px\"><span class=\"num\">02</span>逐帧渲染，每次结果都一样</div>\n        <div id=\"c3\" class=\"card\" style=\"top:680px\"><span class=\"num\">03</span>直接导出 MP4</div>\n      </div>\n      <script>\n        const tl = gsap.timeline({ paused: true });\n        tl.from(\"#t1-title\", { y: 60, opacity: 0, duration: 0.8, ease: \"power3.out\" }, 0.2);\n        tl.from(\"#t1-sub\", { y: 30, opacity: 0, duration: 0.6, ease: \"power2.out\" }, 0.8);\n        tl.to(\"#t1-title\", { opacity: 0, duration: 0.4 }, 3.5);\n        tl.from(\"#c1\", { x: -80, opacity: 0, duration: 0.5, ease: \"power2.out\" }, 4.2);\n        tl.from(\"#c2\", { x: -80, opacity: 0, duration: 0.5, ease: \"power2.out\" }, 4.7);\n        tl.from(\"#c3\", { x: -80, opacity: 0, duration: 0.5, ease: \"power2.out\" }, 5.2);\n        window.__timelines = window.__timelines || {};\n        window.__timelines[\"main\"] = tl;\n      </script>\n    </div>\n  </body>\n</html>\n\"\"\", encoding='utf-8')\n!cd /content/zh_test && npx -y hyperframes@0.10.46 render -q draft -o /content/zh_test.mp4 2>&1 | grep -v \"hf-progress\" | tail -6\nfrom IPython.display import Video\nVideo('/content/zh_test.mp4', embed=True, width=640)\n"
+  },
+  {
+   "cell_type": "markdown",
+   "metadata": {},
+   "source": [
+    "## 第 5 步：拿一把免费的 Gemini 钥匙（不用运行代码）\n",
+    "\n",
+    "用 Google AI Studio 免费档的 Gemini Flash 来写动画。免费档每天有次数上限，做几条片头够用。\n",
+    "\n",
+    "1. 用你的 Google 账号打开 [aistudio.google.com](https://aistudio.google.com)，点「Get API key」，再点「Create API key」。第一次用要同意 AI Studio 的条款。\n",
+    "2. 回到 Colab，点左边栏的钥匙图标（Secrets，密钥），新建一个名字叫 `GEMINI_API_KEY` 的密钥，把钥匙粘进去，打开「笔记本访问权限」开关。\n",
+    "\n",
+    "钥匙只存在 Colab 密钥里，不会出现在代码里，分享笔记本也不会泄露。"
+   ]
+  },
+  {
+   "cell_type": "markdown",
+   "metadata": {},
+   "source": [
+    "## 第 6 步：用一句话让 Gemini 写片头\n",
+    "\n",
+    "这一格会自动挑最新的 Flash 模型，把 HyperFrames 的规矩和你的一句话一起发过去，拿回一个完整的 `index.html`，先检查，再渲染成 MP4。\n",
+    "\n",
+    "想换内容，就改 `IDEA` 那一行。\n",
+    "\n",
+    "我实测：自动挑了 gemini-3.8-flash，66 秒写好，检查 0 个错误、5 个提醒（提醒不影响出片），15 秒的片渲染 1 分 23 秒。注意 AI 会自己加一些你没说的文字（比如「4K」），出片前看一眼。"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "metadata": {},
+   "execution_count": null,
+   "outputs": [],
+   "source": [
+    "# 第 6 步：一句话让 Gemini 写片头，再检查、渲染\n",
+    "!pip -q install -U google-genai\n",
+    "import re, time, pathlib, subprocess\n",
+    "from google import genai\n",
+    "from google.colab import userdata\n",
+    "\n",
+    "IDEA = '做一条 15 秒的横屏片头：频道叫「AI上新」，这期讲 HyperFrames，一句话让 AI 做视频，免费开源、不用显卡。深色背景，橙色点缀，标题逐字弹出，最后停在频道名上。'\n",
+    "\n",
+    "RULES = \"\"\"你是 HyperFrames 视频工程师。只输出一个完整的 index.html，不要解释，不要 Markdown 代码块。\n",
+    "规则：\n",
+    "1. 画布 1920x1080，30 帧。根元素 <div id=\"root\" data-composition-id=\"main\" data-width=\"1920\" data-height=\"1080\" data-start=\"0\" data-duration=\"总秒数\">。\n",
+    "2. 每个分镜是根里面的一个 <div class=\"clip\" data-start=\"秒\" data-duration=\"秒\" data-track-index=\"0\">，有唯一 id。\n",
+    "3. 用 GSAP 动画：<script src=\"https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js\"></script>。只建一条暂停的时间线 const tl = gsap.timeline({ paused: true });，所有动画加到 tl 上，最后写 window.__timelines = window.__timelines || {}; window.__timelines[\"main\"] = tl;\n",
+    "4. 不要 Date.now()、Math.random()、setTimeout、setInterval、fetch、repeat: -1。画面只随时间线变化。\n",
+    "5. 不要对 .clip 本身做 display、visibility、autoAlpha 动画，要动它里面的子元素。被 GSAP 动 transform 的元素不要再写 CSS transform。\n",
+    "6. 字体只用 font-family: \"Noto Sans JP\", sans-serif。文字要在画面 80% 的安全区内。\n",
+    "7. 每 3 秒内画面要有变化。\"\"\"\n",
+    "\n",
+    "client = genai.Client(api_key=userdata.get('GEMINI_API_KEY'))\n",
+    "names = [m.name for m in client.models.list()\n",
+    "         if 'flash' in m.name and not any(x in m.name for x in ('lite', 'image', 'tts', 'live', 'audio', 'embed'))]\n",
+    "model = next((n for n in names if 'latest' in n), names[-1] if names else None)\n",
+    "print('可用的 Flash 模型：', names)\n",
+    "print('这次用：', model)\n",
+    "\n",
+    "t0 = time.time()\n",
+    "resp = client.models.generate_content(model=model, contents=RULES + '\\n\\n要做的片：' + IDEA)\n",
+    "html = resp.text.strip()\n",
+    "html = re.sub(r'^```(?:html)?\\s*|\\s*```$', '', html)\n",
+    "print(f'写好了，用时 {time.time()-t0:.1f} 秒，{len(html)} 个字符')\n",
+    "\n",
+    "pathlib.Path('/content/ai_intro').mkdir(exist_ok=True)\n",
+    "pathlib.Path('/content/ai_intro/index.html').write_text(html, encoding='utf-8')\n",
+    "!cd /content/ai_intro && npx -y hyperframes@0.10.46 lint\n",
+    "!cd /content/ai_intro && npx -y hyperframes@0.10.46 render -q draft -o /content/ai_intro.mp4 2>&1 | grep -v \"hf-progress\" | tail -6\n",
+    "from IPython.display import Video\n",
+    "Video('/content/ai_intro.mp4', embed=True, width=640)\n"
+   ]
+  },
+  {
+   "cell_type": "markdown",
+   "metadata": {},
+   "source": [
+    "## 第 6b 步：检查报错时，让 AI 自己改\n",
+    "\n",
+    "只有上一格的检查（lint）报错时才运行这一格：把报错原样发回给 Gemini，让它改完再渲染一次。\n",
+    "\n",
+    "我实测：第一遍就 0 个错误，没用上这一格。"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "metadata": {},
+   "execution_count": null,
+   "outputs": [],
+   "source": "# 第 6b 步：把检查结果发回去，让 AI 自己改\nlint = subprocess.run('cd /content/ai_intro && npx -y hyperframes@0.10.46 lint', shell=True, capture_output=True, text=True)\nprint(lint.stdout[-2000:])\nfix = client.models.generate_content(model=model, contents=RULES + '\\n\\n下面是你写的 index.html 和检查结果，请修好所有错误，只输出完整的 index.html。\\n\\n' + html + '\\n\\n检查结果：\\n' + lint.stdout[-4000:])\nhtml = re.sub(r'^```(?:html)?\\s*|\\s*```$', '', fix.text.strip())\npathlib.Path('/content/ai_intro/index.html').write_text(html, encoding='utf-8')\n!cd /content/ai_intro && npx -y hyperframes@0.10.46 lint\n!cd /content/ai_intro && npx -y hyperframes@0.10.46 render -q draft -o /content/ai_intro.mp4 2>&1 | grep -v \"hf-progress\" | tail -6\nVideo('/content/ai_intro.mp4', embed=True, width=640)\n"
+  },
+  {
+   "cell_type": "markdown",
+   "metadata": {},
+   "source": [
+    "## 第 7 步：下载成片\n",
+    "\n",
+    "渲染出来的 MP4 在左边栏「文件」里的 `/content` 下面，右键下载；或者运行这一格。\n",
+    "\n",
+    "想要更好的画质，把第 6 步里的 `-q draft` 改成 `-q delivery` 再渲染一遍（会慢一些）。"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "metadata": {},
+   "execution_count": null,
+   "outputs": [],
+   "source": "# 第 8 步：下载成片\nfrom google.colab import files\nfiles.download('/content/ai_intro.mp4')\n"
+  },
+  {
+   "cell_type": "markdown",
+   "metadata": {},
+   "source": [
+    "## 常见问题\n",
+    "\n",
+    "1. **`node -v` 还是旧版本**：重新运行第 2 步，确认最后打印的是 v22 开头。\n",
+    "2. **中文是方框**：第 2 步的字体没装上，重新运行第 2 步。\n",
+    "3. **渲染报 Chrome cannot launch**：第 2 步的系统库没装上，重新运行第 2 步再渲染。\n",
+    "4. **渲染卡在 Starting browsers**：第一次要下载无头 Chrome，等一两分钟；还不行就运行 `!npx -y hyperframes@0.10.46 doctor` 看哪项没过。\n",
+    "5. **Gemini 报 404、说模型不再对新用户开放**：旧模型停了，第 6 步会自动挑列表里最新的那个，重新运行第 6 步就行。\n",
+    "6. **Gemini 报 429 或额度用完**：免费档每天有上限，等第二天再试。\n",
+    "7. **Gemini 报钥匙无效**：检查 Colab 密钥名字是不是 `GEMINI_API_KEY`，「笔记本访问权限」开了没有。\n",
+    "8. **画面空白或动画不动**：多半是 AI 写的代码出错了，运行第 6b 步让它自己改。\n",
+    "9. **跑着跑着断开了**：Colab 空闲或到时间会回收机器，从第 2 步重新跑。"
+   ]
+  }
+ ],
+ "metadata": {
+  "colab": {
+   "provenance": []
+  },
+  "kernelspec": {
+   "display_name": "Python 3",
+   "name": "python3"
+  },
+  "language_info": {
+   "name": "python"
+  }
+ },
+ "nbformat": 4,
+ "nbformat_minor": 0
+}
